@@ -8,13 +8,16 @@
 -- address, name. 'false' is not allowed, so PII-free tables use the informal
 -- 'pii_type' = 'none' tag instead; clicks uses 'pii_type' for ip/customer_id,
 -- which are not in the policy's value list.
+-- PII columns are tagged too (GV-05): the governed 'pii' tag where the PII type
+-- is an allowed value, and 'pii_type' always, so every PII column is searchable
+-- in information_schema.column_tags.
 
 -- ----------------------------------------------------------------------------
 -- customers - CONTAINS PII: name, email, phone, address
 -- ----------------------------------------------------------------------------
 ALTER TABLE ecom_lab.bronze.customers ALTER COLUMN op COMMENT 'Debezium operation: c = create, u = update, d = delete, r = initial snapshot read';
-ALTER TABLE ecom_lab.bronze.customers ALTER COLUMN ts_ms COMMENT 'Source database commit time in epoch milliseconds; never used for SEQUENCE BY (use source.lsn)';
-ALTER TABLE ecom_lab.bronze.customers ALTER COLUMN source COMMENT 'Debezium source metadata struct; source.lsn is the strictly increasing log sequence number';
+ALTER TABLE ecom_lab.bronze.customers ALTER COLUMN ts_ms COMMENT 'Change time in epoch milliseconds; silver sequences AUTO CDC by timestamp_millis(ts_ms) AS change_ts';
+ALTER TABLE ecom_lab.bronze.customers ALTER COLUMN source COMMENT 'Debezium source metadata struct; source.lsn is the database log position, kept for debugging';
 ALTER TABLE ecom_lab.bronze.customers ALTER COLUMN before COMMENT 'Row image before the change; the row values when op = d - CONTAINS PII: name, email, phone, address';
 ALTER TABLE ecom_lab.bronze.customers ALTER COLUMN after COMMENT 'Row image after the change - CONTAINS PII: name, email, phone, address';
 ALTER TABLE ecom_lab.bronze.customers ALTER COLUMN _ingest_ts COMMENT 'Landing file modification time captured by Auto Loader';
@@ -26,12 +29,16 @@ ALTER TABLE ecom_lab.bronze.customers
   SET TAGS ('quality' = 'bronze', 'domain' = 'ecommerce', 'pii' = 'name',
             'pii_type' = 'name,email,phone,address', 'data_classification' = 'confidential');
 
+-- before/after are structs holding name, email, phone and address.
+ALTER TABLE ecom_lab.bronze.customers ALTER COLUMN before SET TAGS ('pii' = 'name', 'pii_type' = 'name,email,phone,address');
+ALTER TABLE ecom_lab.bronze.customers ALTER COLUMN after SET TAGS ('pii' = 'name', 'pii_type' = 'name,email,phone,address');
+
 -- ----------------------------------------------------------------------------
 -- products
 -- ----------------------------------------------------------------------------
 ALTER TABLE ecom_lab.bronze.products ALTER COLUMN op COMMENT 'Debezium operation: c = create, u = update, d = delete, r = initial snapshot read';
-ALTER TABLE ecom_lab.bronze.products ALTER COLUMN ts_ms COMMENT 'Source database commit time in epoch milliseconds; never used for SEQUENCE BY (use source.lsn)';
-ALTER TABLE ecom_lab.bronze.products ALTER COLUMN source COMMENT 'Debezium source metadata struct; source.lsn is the strictly increasing log sequence number';
+ALTER TABLE ecom_lab.bronze.products ALTER COLUMN ts_ms COMMENT 'Change time in epoch milliseconds; silver sequences AUTO CDC by timestamp_millis(ts_ms) AS change_ts';
+ALTER TABLE ecom_lab.bronze.products ALTER COLUMN source COMMENT 'Debezium source metadata struct; source.lsn is the database log position, kept for debugging';
 ALTER TABLE ecom_lab.bronze.products ALTER COLUMN before COMMENT 'Row image before the change; the row values when op = d';
 ALTER TABLE ecom_lab.bronze.products ALTER COLUMN after COMMENT 'Row image after the change: product_id, name, category, price, is_active';
 ALTER TABLE ecom_lab.bronze.products ALTER COLUMN _ingest_ts COMMENT 'Landing file modification time captured by Auto Loader';
@@ -47,8 +54,8 @@ ALTER TABLE ecom_lab.bronze.products
 -- inventory
 -- ----------------------------------------------------------------------------
 ALTER TABLE ecom_lab.bronze.inventory ALTER COLUMN op COMMENT 'Debezium operation: c = create, u = update, d = delete, r = initial snapshot read';
-ALTER TABLE ecom_lab.bronze.inventory ALTER COLUMN ts_ms COMMENT 'Source database commit time in epoch milliseconds; never used for SEQUENCE BY (use source.lsn)';
-ALTER TABLE ecom_lab.bronze.inventory ALTER COLUMN source COMMENT 'Debezium source metadata struct; source.lsn is the strictly increasing log sequence number';
+ALTER TABLE ecom_lab.bronze.inventory ALTER COLUMN ts_ms COMMENT 'Change time in epoch milliseconds; silver sequences AUTO CDC by timestamp_millis(ts_ms) AS change_ts';
+ALTER TABLE ecom_lab.bronze.inventory ALTER COLUMN source COMMENT 'Debezium source metadata struct; source.lsn is the database log position, kept for debugging';
 ALTER TABLE ecom_lab.bronze.inventory ALTER COLUMN before COMMENT 'Row image before the change; the row values when op = d';
 ALTER TABLE ecom_lab.bronze.inventory ALTER COLUMN after COMMENT 'Row image after the change: product_id, warehouse_id, qty_on_hand, updated_at';
 ALTER TABLE ecom_lab.bronze.inventory ALTER COLUMN _ingest_ts COMMENT 'Landing file modification time captured by Auto Loader';
@@ -64,8 +71,8 @@ ALTER TABLE ecom_lab.bronze.inventory
 -- orders
 -- ----------------------------------------------------------------------------
 ALTER TABLE ecom_lab.bronze.orders ALTER COLUMN op COMMENT 'Debezium operation: c = create, u = update, d = delete, r = initial snapshot read';
-ALTER TABLE ecom_lab.bronze.orders ALTER COLUMN ts_ms COMMENT 'Source database commit time in epoch milliseconds; never used for SEQUENCE BY (use source.lsn)';
-ALTER TABLE ecom_lab.bronze.orders ALTER COLUMN source COMMENT 'Debezium source metadata struct; source.lsn is the strictly increasing log sequence number';
+ALTER TABLE ecom_lab.bronze.orders ALTER COLUMN ts_ms COMMENT 'Change time in epoch milliseconds; silver sequences AUTO CDC by timestamp_millis(ts_ms) AS change_ts';
+ALTER TABLE ecom_lab.bronze.orders ALTER COLUMN source COMMENT 'Debezium source metadata struct; source.lsn is the database log position, kept for debugging';
 ALTER TABLE ecom_lab.bronze.orders ALTER COLUMN before COMMENT 'Row image before the change; the row values when op = d';
 ALTER TABLE ecom_lab.bronze.orders ALTER COLUMN after COMMENT 'Row image after the change: order_id, customer_id, items, total, status, order_ts, province';
 ALTER TABLE ecom_lab.bronze.orders ALTER COLUMN _ingest_ts COMMENT 'Landing file modification time captured by Auto Loader';
@@ -96,3 +103,6 @@ ALTER TABLE ecom_lab.bronze.clicks ALTER COLUMN source_system COMMENT 'Upstream 
 ALTER TABLE ecom_lab.bronze.clicks
   SET TAGS ('quality' = 'bronze', 'domain' = 'ecommerce', 'pii_type' = 'ip_address,pseudonymous_id',
             'data_classification' = 'confidential');
+
+ALTER TABLE ecom_lab.bronze.clicks ALTER COLUMN ip SET TAGS ('pii_type' = 'ip_address');
+ALTER TABLE ecom_lab.bronze.clicks ALTER COLUMN customer_id SET TAGS ('pii_type' = 'pseudonymous_id');

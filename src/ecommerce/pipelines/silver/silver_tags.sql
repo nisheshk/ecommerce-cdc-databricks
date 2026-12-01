@@ -9,6 +9,9 @@
 -- address, name. 'false' is not allowed, so PII-free tables use the informal
 -- 'pii_type' = 'none' tag instead; clicks and the quarantine record use
 -- 'pii_type' for ip/customer_id/record, which are not in the policy's list.
+-- PII columns are tagged too (GV-05): the governed 'pii' tag where the PII type
+-- is an allowed value, and 'pii_type' always, so every PII column is searchable
+-- in information_schema.column_tags.
 
 -- ----------------------------------------------------------------------------
 -- customers_scd2 - CONTAINS PII: name, email, phone, address
@@ -17,6 +20,13 @@
 ALTER TABLE ecom_lab.silver.customers_scd2
   SET TAGS ('quality' = 'silver', 'domain' = 'ecommerce', 'pii' = 'name',
             'pii_type' = 'name,email,phone,address', 'data_classification' = 'confidential');
+
+ALTER TABLE ecom_lab.silver.customers_scd2 ALTER COLUMN name SET TAGS ('pii' = 'name', 'pii_type' = 'name');
+ALTER TABLE ecom_lab.silver.customers_scd2 ALTER COLUMN email SET TAGS ('pii_type' = 'email');
+ALTER TABLE ecom_lab.silver.customers_scd2 ALTER COLUMN phone SET TAGS ('pii' = 'phone', 'pii_type' = 'phone');
+ALTER TABLE ecom_lab.silver.customers_scd2 ALTER COLUMN address SET TAGS ('pii' = 'address', 'pii_type' = 'address');
+-- A hash of the email is still personal data (pseudonymous), just safe to join on.
+ALTER TABLE ecom_lab.silver.customers_scd2 ALTER COLUMN email_hash SET TAGS ('pii_type' = 'pseudonymous_id');
 
 -- ----------------------------------------------------------------------------
 -- products_scd1
@@ -84,6 +94,9 @@ ALTER TABLE ecom_lab.silver.clicks
   SET TAGS ('quality' = 'silver', 'domain' = 'ecommerce', 'pii_type' = 'ip_address,pseudonymous_id',
             'data_classification' = 'confidential');
 
+ALTER TABLE ecom_lab.silver.clicks ALTER COLUMN ip SET TAGS ('pii_type' = 'ip_address');
+ALTER TABLE ecom_lab.silver.clicks ALTER COLUMN customer_id SET TAGS ('pii_type' = 'pseudonymous_id');
+
 -- ----------------------------------------------------------------------------
 -- ops.cdc_quarantine - CONTAINS PII: record (JSON of source row)
 -- (column comments already declared inline in silver.sql's CREATE schema)
@@ -91,3 +104,7 @@ ALTER TABLE ecom_lab.silver.clicks
 ALTER TABLE ecom_lab.ops.cdc_quarantine
   SET TAGS ('quality' = 'silver', 'domain' = 'ecommerce', 'pii_type' = 'record',
             'data_classification' = 'confidential');
+
+-- record is the rejected row as JSON: customer rows carry name/email/phone/address, clicks carry ip/customer_id.
+ALTER TABLE ecom_lab.ops.cdc_quarantine ALTER COLUMN record
+  SET TAGS ('pii_type' = 'name,email,phone,address,ip_address,pseudonymous_id');
