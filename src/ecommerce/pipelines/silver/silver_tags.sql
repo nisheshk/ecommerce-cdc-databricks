@@ -150,21 +150,21 @@ ALTER TABLE ecom_lab.silver.orders_enriched_left ALTER COLUMN customer_email_has
 -- ----------------------------------------------------------------------------
 -- orders_enriched_repaired (Step 5: JN-04, JN-11) - CONTAINS PII: customer_email_hash
 -- ----------------------------------------------------------------------------
-ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN order_id COMMENT 'Unique order identifier from shop_db';
-ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_id COMMENT 'References ecom_lab.silver.customers_scd2.customer_id';
-ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_province COMMENT 'Historical customer province at order_ts via SCD2 point-in-time join, or first version for repaired early facts (JN-04, JN-11)';
-ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_loyalty_tier COMMENT 'Historical customer loyalty tier at order_ts via SCD2 point-in-time join';
-ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_email_hash COMMENT 'SHA-256 hash of customer email for PII-free matching [PII: PSEUDONYMOUS_ID - LOW]';
-ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN join_status COMMENT 'Match outcome: POINT_IN_TIME (matched SCD2 interval) / EARLY_FACT_REPAIRED (repaired to version 1) / ORPHAN (customer never arrived)';
-ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN data_quality_flag COMMENT 'Row-level data quality status inherited from silver.orders';
-ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN audit_timestamp COMMENT 'Pipeline execution timestamp';
-ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN source_system COMMENT 'Upstream source system identifier';
+ALTER MATERIALIZED VIEW ecom_lab.silver.orders_enriched_repaired ALTER COLUMN order_id COMMENT 'Unique order identifier from shop_db';
+ALTER MATERIALIZED VIEW ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_id COMMENT 'References ecom_lab.silver.customers_scd2.customer_id';
+ALTER MATERIALIZED VIEW ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_province COMMENT 'Historical customer province at order_ts via SCD2 point-in-time join, or first version for repaired early facts (JN-04, JN-11)';
+ALTER MATERIALIZED VIEW ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_loyalty_tier COMMENT 'Historical customer loyalty tier at order_ts via SCD2 point-in-time join';
+ALTER MATERIALIZED VIEW ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_email_hash COMMENT 'SHA-256 hash of customer email for PII-free matching [PII: PSEUDONYMOUS_ID - LOW]';
+ALTER MATERIALIZED VIEW ecom_lab.silver.orders_enriched_repaired ALTER COLUMN join_status COMMENT 'Match outcome: POINT_IN_TIME (matched SCD2 interval) / EARLY_FACT_REPAIRED (repaired to version 1) / ORPHAN (customer never arrived)';
+ALTER MATERIALIZED VIEW ecom_lab.silver.orders_enriched_repaired ALTER COLUMN data_quality_flag COMMENT 'Row-level data quality status inherited from silver.orders';
+ALTER MATERIALIZED VIEW ecom_lab.silver.orders_enriched_repaired ALTER COLUMN audit_timestamp COMMENT 'Pipeline execution timestamp';
+ALTER MATERIALIZED VIEW ecom_lab.silver.orders_enriched_repaired ALTER COLUMN source_system COMMENT 'Upstream source system identifier';
 
-ALTER TABLE ecom_lab.silver.orders_enriched_repaired
+ALTER MATERIALIZED VIEW ecom_lab.silver.orders_enriched_repaired
   SET TAGS ('quality' = 'silver', 'domain' = 'ecommerce', 'pii_type' = 'pseudonymous_id',
             'data_classification' = 'internal');
 
-ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_email_hash
+ALTER MATERIALIZED VIEW ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_email_hash
   SET TAGS ('pii_type' = 'pseudonymous_id');
 
 -- ----------------------------------------------------------------------------

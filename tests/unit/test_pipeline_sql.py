@@ -8,7 +8,7 @@ PIPELINES_DIR = ROOT / "src" / "ecommerce" / "pipelines"
 PIPELINE_YML = ROOT / "resources" / "ecom_pipeline.yml"
 
 DATASET_RE = re.compile(
-    r"CREATE\s+OR\s+REFRESH\s+(?:STREAMING\s+TABLE|MATERIALIZED\s+VIEW)\s+"
+    r"CREATE\s+OR\s+REFRESH\s+(STREAMING\s+TABLE|MATERIALIZED\s+VIEW)\s+"
     r"(ecom_lab\.[a-z_]+\.[a-z0-9_]+)\b(.*?);[ \t]*(?:\n|$)",
     re.IGNORECASE | re.DOTALL,
 )
@@ -25,7 +25,8 @@ def _all_datasets():
     for path in _pipeline_sql_files():
         text = path.read_text()
         for match in DATASET_RE.finditer(text):
-            datasets.append((path, match.group(1), match.group(2)))
+            kind = re.sub(r"\s+", " ", match.group(1).upper())
+            datasets.append((path, kind, match.group(2), match.group(3)))
     return datasets
 
 
@@ -40,7 +41,7 @@ def test_no_alter_statements_in_pipeline_libraries():
 def test_every_pipeline_dataset_meets_governance_checklist():
     datasets = _all_datasets()
     assert datasets
-    for _, name, body in datasets:
+    for _, _, name, body in datasets:
         assert re.search(r"\bCOMMENT\b", body, re.IGNORECASE), f"{name} missing COMMENT"
         assert re.search(r"\bTBLPROPERTIES\b", body, re.IGNORECASE), f"{name} missing TBLPROPERTIES"
         assert re.search(r"""['"]quality['"]\s*=""", body), f"{name} missing quality property"
@@ -55,18 +56,27 @@ def test_every_pipeline_dataset_meets_governance_checklist():
 
 def test_every_pipeline_dataset_has_uc_tags_in_tags_file():
     tags_sql = chr(10).join(p.read_text() for p in PIPELINES_DIR.rglob("*_tags.sql"))
-    for _, name, _ in _all_datasets():
-        pattern = rf"ALTER\s+(?:STREAMING\s+)?TABLE\s+{re.escape(name)}\s+SET\s+TAGS\b"
-        assert re.search(pattern, tags_sql, re.IGNORECASE), (
-            f"{name} missing table-level SET TAGS in *_tags.sql"
-        )
+    for _, kind, name, _ in _all_datasets():
+        if kind == "MATERIALIZED VIEW":
+            pattern = rf"ALTER\s+MATERIALIZED\s+VIEW\s+{re.escape(name)}\s+SET\s+TAGS\b"
+            assert re.search(pattern, tags_sql, re.IGNORECASE), (
+                f"{name} missing ALTER MATERIALIZED VIEW ... SET TAGS in *_tags.sql"
+            )
+            assert not re.search(rf"ALTER\s+TABLE\s+{re.escape(name)}\b", tags_sql, re.IGNORECASE), (
+                f"{name} is a MATERIALIZED VIEW and must not use ALTER TABLE in *_tags.sql"
+            )
+        else:
+            pattern = rf"ALTER\s+(?:STREAMING\s+)?TABLE\s+{re.escape(name)}\s+SET\s+TAGS\b"
+            assert re.search(pattern, tags_sql, re.IGNORECASE), (
+                f"{name} missing table-level SET TAGS in *_tags.sql"
+            )
 
 
 def test_silver_joins_registered_and_watermarked():
     yml = PIPELINE_YML.read_text()
     assert "../src/ecommerce/pipelines/silver/silver_joins.sql" in yml
 
-    datasets = {name: body for _, name, body in _all_datasets()}
+    datasets = {name: body for _, _, name, body in _all_datasets()}
     expected_tables = {
         "ecom_lab.silver.orders_enriched_inner",
         "ecom_lab.silver.orders_enriched_left",
