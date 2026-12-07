@@ -108,3 +108,121 @@ ALTER TABLE ecom_lab.ops.cdc_quarantine
 -- record is the rejected row as JSON: customer rows carry name/email/phone/address, clicks carry ip/customer_id.
 ALTER TABLE ecom_lab.ops.cdc_quarantine ALTER COLUMN record
   SET TAGS ('pii_type' = 'name,email,phone,address,ip_address,pseudonymous_id');
+
+-- ----------------------------------------------------------------------------
+-- orders_enriched_inner (Step 5: JN-01, JN-02) - CONTAINS PII: customer_email_hash
+-- ----------------------------------------------------------------------------
+ALTER TABLE ecom_lab.silver.orders_enriched_inner ALTER COLUMN order_id COMMENT 'Unique order identifier from shop_db';
+ALTER TABLE ecom_lab.silver.orders_enriched_inner ALTER COLUMN customer_id COMMENT 'References ecom_lab.silver.customers_scd2.customer_id';
+ALTER TABLE ecom_lab.silver.orders_enriched_inner ALTER COLUMN customer_province COMMENT 'Current customer province at stream processing time (stream-static INNER JOIN)';
+ALTER TABLE ecom_lab.silver.orders_enriched_inner ALTER COLUMN customer_loyalty_tier COMMENT 'Current customer loyalty tier at stream processing time';
+ALTER TABLE ecom_lab.silver.orders_enriched_inner ALTER COLUMN customer_email_hash COMMENT 'SHA-256 hash of customer email for PII-free matching [PII: PSEUDONYMOUS_ID - LOW]';
+ALTER TABLE ecom_lab.silver.orders_enriched_inner ALTER COLUMN data_quality_flag COMMENT 'Row-level data quality status inherited from orders_flat';
+ALTER TABLE ecom_lab.silver.orders_enriched_inner ALTER COLUMN audit_timestamp COMMENT 'Pipeline execution timestamp';
+ALTER TABLE ecom_lab.silver.orders_enriched_inner ALTER COLUMN source_system COMMENT 'Upstream source system identifier';
+
+ALTER TABLE ecom_lab.silver.orders_enriched_inner
+  SET TAGS ('quality' = 'silver', 'domain' = 'ecommerce', 'pii_type' = 'pseudonymous_id',
+            'data_classification' = 'internal');
+
+ALTER TABLE ecom_lab.silver.orders_enriched_inner ALTER COLUMN customer_email_hash
+  SET TAGS ('pii_type' = 'pseudonymous_id');
+
+-- ----------------------------------------------------------------------------
+-- orders_enriched_left (Step 5: JN-03, JN-11 baseline) - CONTAINS PII: customer_email_hash
+-- ----------------------------------------------------------------------------
+ALTER TABLE ecom_lab.silver.orders_enriched_left ALTER COLUMN order_id COMMENT 'Unique order identifier from shop_db';
+ALTER TABLE ecom_lab.silver.orders_enriched_left ALTER COLUMN customer_id COMMENT 'References ecom_lab.silver.customers_scd2.customer_id; NULL customer columns indicate an early-arriving fact or orphan';
+ALTER TABLE ecom_lab.silver.orders_enriched_left ALTER COLUMN customer_province COMMENT 'Current customer province at stream processing time; NULL if customer had not landed yet (JN-03)';
+ALTER TABLE ecom_lab.silver.orders_enriched_left ALTER COLUMN customer_loyalty_tier COMMENT 'Current customer loyalty tier at stream processing time; NULL if customer had not landed yet';
+ALTER TABLE ecom_lab.silver.orders_enriched_left ALTER COLUMN customer_email_hash COMMENT 'SHA-256 hash of customer email for PII-free matching [PII: PSEUDONYMOUS_ID - LOW]';
+ALTER TABLE ecom_lab.silver.orders_enriched_left ALTER COLUMN data_quality_flag COMMENT 'Row-level data quality status inherited from orders_flat';
+ALTER TABLE ecom_lab.silver.orders_enriched_left ALTER COLUMN audit_timestamp COMMENT 'Pipeline execution timestamp';
+ALTER TABLE ecom_lab.silver.orders_enriched_left ALTER COLUMN source_system COMMENT 'Upstream source system identifier';
+
+ALTER TABLE ecom_lab.silver.orders_enriched_left
+  SET TAGS ('quality' = 'silver', 'domain' = 'ecommerce', 'pii_type' = 'pseudonymous_id',
+            'data_classification' = 'internal');
+
+ALTER TABLE ecom_lab.silver.orders_enriched_left ALTER COLUMN customer_email_hash
+  SET TAGS ('pii_type' = 'pseudonymous_id');
+
+-- ----------------------------------------------------------------------------
+-- orders_enriched_repaired (Step 5: JN-04, JN-11) - CONTAINS PII: customer_email_hash
+-- ----------------------------------------------------------------------------
+ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN order_id COMMENT 'Unique order identifier from shop_db';
+ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_id COMMENT 'References ecom_lab.silver.customers_scd2.customer_id';
+ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_province COMMENT 'Historical customer province at order_ts via SCD2 point-in-time join, or first version for repaired early facts (JN-04, JN-11)';
+ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_loyalty_tier COMMENT 'Historical customer loyalty tier at order_ts via SCD2 point-in-time join';
+ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_email_hash COMMENT 'SHA-256 hash of customer email for PII-free matching [PII: PSEUDONYMOUS_ID - LOW]';
+ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN join_status COMMENT 'Match outcome: POINT_IN_TIME (matched SCD2 interval) / EARLY_FACT_REPAIRED (repaired to version 1) / ORPHAN (customer never arrived)';
+ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN data_quality_flag COMMENT 'Row-level data quality status inherited from silver.orders';
+ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN audit_timestamp COMMENT 'Pipeline execution timestamp';
+ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN source_system COMMENT 'Upstream source system identifier';
+
+ALTER TABLE ecom_lab.silver.orders_enriched_repaired
+  SET TAGS ('quality' = 'silver', 'domain' = 'ecommerce', 'pii_type' = 'pseudonymous_id',
+            'data_classification' = 'internal');
+
+ALTER TABLE ecom_lab.silver.orders_enriched_repaired ALTER COLUMN customer_email_hash
+  SET TAGS ('pii_type' = 'pseudonymous_id');
+
+-- ----------------------------------------------------------------------------
+-- ops.orphan_orders (Step 5: JN-10)
+-- ----------------------------------------------------------------------------
+ALTER TABLE ecom_lab.ops.orphan_orders ALTER COLUMN order_id COMMENT 'Unique order identifier from shop_db';
+ALTER TABLE ecom_lab.ops.orphan_orders ALTER COLUMN customer_id COMMENT 'Missing customer_id at ingestion time (early-arriving fact or permanent orphan >= 900000)';
+ALTER TABLE ecom_lab.ops.orphan_orders ALTER COLUMN total COMMENT 'Order total in CAD';
+ALTER TABLE ecom_lab.ops.orphan_orders ALTER COLUMN order_ts COMMENT 'Order placement timestamp';
+ALTER TABLE ecom_lab.ops.orphan_orders ALTER COLUMN _ingest_ts COMMENT 'Landing file modification time captured by Auto Loader';
+ALTER TABLE ecom_lab.ops.orphan_orders ALTER COLUMN _source_file COMMENT 'Landing file path captured by Auto Loader';
+ALTER TABLE ecom_lab.ops.orphan_orders ALTER COLUMN audit_timestamp COMMENT 'Pipeline execution timestamp';
+ALTER TABLE ecom_lab.ops.orphan_orders ALTER COLUMN source_system COMMENT 'Upstream source system identifier';
+
+ALTER TABLE ecom_lab.ops.orphan_orders
+  SET TAGS ('quality' = 'silver', 'domain' = 'ecommerce', 'pii_type' = 'none',
+            'data_classification' = 'internal');
+
+-- ----------------------------------------------------------------------------
+-- click_to_order (Step 5: JN-06, JN-07, LA-07) - CONTAINS PII: customer_id
+-- ----------------------------------------------------------------------------
+ALTER TABLE ecom_lab.silver.click_to_order ALTER COLUMN click_event_id COMMENT 'Unique checkout click event identifier from silver.clicks';
+ALTER TABLE ecom_lab.silver.click_to_order ALTER COLUMN session_id COMMENT 'Browser session identifier from silver.clicks';
+ALTER TABLE ecom_lab.silver.click_to_order ALTER COLUMN customer_id COMMENT 'References ecom_lab.silver.customers_scd2.customer_id [PII: PSEUDONYMOUS_ID - LOW]';
+ALTER TABLE ecom_lab.silver.click_to_order ALTER COLUMN clicked_product_id COMMENT 'References ecom_lab.silver.products_scd1.product_id from the checkout click';
+ALTER TABLE ecom_lab.silver.click_to_order ALTER COLUMN click_ts COMMENT 'Checkout click event timestamp (1-minute watermark)';
+ALTER TABLE ecom_lab.silver.click_to_order ALTER COLUMN order_id COMMENT 'Matched order identifier placed within 30 minutes of click_ts';
+ALTER TABLE ecom_lab.silver.click_to_order ALTER COLUMN order_ts COMMENT 'Order placement timestamp (10-minute watermark)';
+ALTER TABLE ecom_lab.silver.click_to_order ALTER COLUMN order_total COMMENT 'Order total in CAD';
+ALTER TABLE ecom_lab.silver.click_to_order ALTER COLUMN seconds_to_order COMMENT 'Calculated as unix_timestamp(order_ts) - unix_timestamp(click_ts). Units: seconds';
+ALTER TABLE ecom_lab.silver.click_to_order ALTER COLUMN audit_timestamp COMMENT 'Pipeline execution timestamp';
+ALTER TABLE ecom_lab.silver.click_to_order ALTER COLUMN source_system COMMENT 'Upstream source system identifier';
+
+ALTER TABLE ecom_lab.silver.click_to_order
+  SET TAGS ('quality' = 'silver', 'domain' = 'ecommerce', 'pii_type' = 'pseudonymous_id',
+            'data_classification' = 'confidential');
+
+ALTER TABLE ecom_lab.silver.click_to_order ALTER COLUMN customer_id
+  SET TAGS ('pii_type' = 'pseudonymous_id');
+
+-- ----------------------------------------------------------------------------
+-- click_to_order_left (Step 5: JN-08, LA-07) - CONTAINS PII: customer_id
+-- ----------------------------------------------------------------------------
+ALTER TABLE ecom_lab.silver.click_to_order_left ALTER COLUMN click_event_id COMMENT 'Unique checkout click event identifier from silver.clicks';
+ALTER TABLE ecom_lab.silver.click_to_order_left ALTER COLUMN session_id COMMENT 'Browser session identifier from silver.clicks';
+ALTER TABLE ecom_lab.silver.click_to_order_left ALTER COLUMN customer_id COMMENT 'References ecom_lab.silver.customers_scd2.customer_id [PII: PSEUDONYMOUS_ID - LOW]';
+ALTER TABLE ecom_lab.silver.click_to_order_left ALTER COLUMN clicked_product_id COMMENT 'References ecom_lab.silver.products_scd1.product_id from the checkout click';
+ALTER TABLE ecom_lab.silver.click_to_order_left ALTER COLUMN click_ts COMMENT 'Checkout click event timestamp (1-minute watermark)';
+ALTER TABLE ecom_lab.silver.click_to_order_left ALTER COLUMN order_id COMMENT 'Matched order identifier placed within 30 minutes of click_ts; NULL for unmatched checkouts emitted after global watermark passes click_ts + 30m (JN-08)';
+ALTER TABLE ecom_lab.silver.click_to_order_left ALTER COLUMN order_ts COMMENT 'Order placement timestamp (10-minute watermark); NULL if unmatched';
+ALTER TABLE ecom_lab.silver.click_to_order_left ALTER COLUMN order_total COMMENT 'Order total in CAD; NULL if unmatched';
+ALTER TABLE ecom_lab.silver.click_to_order_left ALTER COLUMN seconds_to_order COMMENT 'Calculated as unix_timestamp(order_ts) - unix_timestamp(click_ts) when matched; NULL if unmatched. Units: seconds';
+ALTER TABLE ecom_lab.silver.click_to_order_left ALTER COLUMN audit_timestamp COMMENT 'Pipeline execution timestamp';
+ALTER TABLE ecom_lab.silver.click_to_order_left ALTER COLUMN source_system COMMENT 'Upstream source system identifier';
+
+ALTER TABLE ecom_lab.silver.click_to_order_left
+  SET TAGS ('quality' = 'silver', 'domain' = 'ecommerce', 'pii_type' = 'pseudonymous_id',
+            'data_classification' = 'confidential');
+
+ALTER TABLE ecom_lab.silver.click_to_order_left ALTER COLUMN customer_id
+  SET TAGS ('pii_type' = 'pseudonymous_id');
