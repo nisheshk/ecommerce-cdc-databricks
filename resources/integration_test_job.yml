@@ -1,3 +1,57 @@
-# Integration test job. Define tasks before deploying.
+# End-to-end integration test job (SPEC.md IT-01, IT-04, IT-07).
+# Run in an isolated test catalog using the `it` target:
+#   databricks bundle deploy -t it
+#   databricks bundle run integration_test_job -t it
 resources:
-  jobs: {}
+  jobs:
+    integration_test_job:
+      name: ecom-integration-test
+      description: Seeds deterministic events into an isolated catalog, runs ecom_pipeline twice, and asserts happy-path, governance, and idempotency invariants.
+      max_concurrent_runs: 1
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: landing_root
+          default: ${var.landing_root}
+        - name: scenario
+          default: integration_happy_path
+        - name: seed
+          default: "42"
+      tasks:
+        - task_key: seed_events
+          notebook_task:
+            notebook_path: ../src/ecommerce/generator/generate_events_notebook.py
+            base_parameters:
+              output_root: "{{job.parameters.landing_root}}"
+              scenario: "{{job.parameters.scenario}}"
+              seed: "{{job.parameters.seed}}"
+              realtime: "false"
+              reset: "true"
+        - task_key: run_pipeline_initial
+          depends_on:
+            - task_key: seed_events
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.ecom_pipeline.id}
+            full_refresh: true
+        - task_key: assert_initial
+          depends_on:
+            - task_key: run_pipeline_initial
+          notebook_task:
+            notebook_path: ../tests/integration/assert_integration.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+              phase: initial
+        - task_key: run_pipeline_rerun
+          depends_on:
+            - task_key: assert_initial
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.ecom_pipeline.id}
+            full_refresh: false
+        - task_key: assert_idempotent
+          depends_on:
+            - task_key: run_pipeline_rerun
+          notebook_task:
+            notebook_path: ../tests/integration/assert_integration.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+              phase: idempotent

@@ -1,13 +1,48 @@
-name: deploy
+name: deploy-and-integration-tests
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: databricks-it-and-deploy
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  integration-tests:
+    name: Integration tests (ecom_lab_it)
     runs-on: ubuntu-latest
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
     steps:
       - uses: actions/checkout@v4
-      # TODO: sync skills (scripts/sync_to_workspace.sh) and deploy bundle
-      - run: echo "deploy not configured yet"
+      - uses: databricks/setup-cli@main
+      - name: Verify Databricks secrets are configured
+        run: |
+          if [[ -z "${DATABRICKS_HOST}" || -z "${DATABRICKS_TOKEN}" ]]; then
+            echo "::error::Set DATABRICKS_HOST and DATABRICKS_TOKEN in GitHub repository secrets."
+            exit 1
+          fi
+      - name: Validate it bundle target
+        run: databricks bundle validate --strict -t it
+      - name: Deploy it bundle target
+        run: databricks bundle deploy -t it
+      - name: Run end-to-end integration test job
+        run: databricks bundle run integration_test_job -t it
+
+  deploy-dev:
+    name: Deploy dev bundle (ecom_lab)
+    needs: integration-tests
+    runs-on: ubuntu-latest
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: databricks/setup-cli@main
+      - name: Validate dev bundle target
+        run: databricks bundle validate --strict -t dev
+      - name: Deploy dev bundle target
+        run: databricks bundle deploy -t dev

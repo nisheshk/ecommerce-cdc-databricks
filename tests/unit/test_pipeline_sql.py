@@ -121,3 +121,21 @@ def test_silver_joins_registered_and_watermarked():
         watermarks = re.findall(r"WATERMARK\s+\w+\s+DELAY\s+OF\s+INTERVAL", body, re.IGNORECASE)
         assert len(watermarks) == 2, f"{stream_join} must declare watermarks on both streams"
         assert "INTERVAL 30 MINUTES" in body, f"{stream_join} must declare 30-minute join time bound"
+
+
+def test_integration_test_job_and_it_target_configured():
+    bundle_yml = (ROOT / "databricks.yml").read_text()
+    assert "catalog: ecom_lab_it" in bundle_yml
+
+    job_yml = (ROOT / "resources" / "integration_test_job.yml").read_text()
+    for task_key in (
+        "seed_events",
+        "run_pipeline_initial",
+        "assert_initial",
+        "run_pipeline_rerun",
+        "assert_idempotent",
+    ):
+        assert f"task_key: {task_key}" in job_yml
+    assert "full_refresh: true" in job_yml
+    assert "full_refresh: false" in job_yml
+    assert (ROOT / "tests" / "integration" / "assert_integration.py").is_file()
