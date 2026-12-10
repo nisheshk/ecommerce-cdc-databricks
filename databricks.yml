@@ -18,3 +18,11 @@ targets:
     default: true
     workspace:
       host: https://dbc-6797312c-94fe.cloud.databricks.com
+  it:
+    mode: development
+    presets:
+      name_prefix: "[it ${workspace.current_user.short_name}] "
+    variables:
+      catalog: ecom_lab_it
+    workspace:
+      host: https://dbc-6797312c-94fe.cloud.databricks.com

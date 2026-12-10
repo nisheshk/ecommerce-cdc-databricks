@@ -22,6 +22,10 @@ jobs:
   pipeline-unit-tests:
     name: Databricks bundle validate & Lakeflow pipeline unit tests
     needs: unit-tests
+    # Queue PR runs so concurrent PRs do not collide on the shared dev pipeline.
+    concurrency:
+      group: databricks-dev-pipeline
+      cancel-in-progress: false
     # Skip forked PRs where repository secrets are unavailable.
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest

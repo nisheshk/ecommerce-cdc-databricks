@@ -17,8 +17,10 @@
 # COMMAND ----------
 
 import json
+import os
+import shutil
 
-from generate_events import SCENARIOS, generate, scenario_knobs
+from generate_events import FEED_DIRS, SCENARIOS, generate, scenario_knobs
 
 # COMMAND ----------
 
@@ -28,10 +30,12 @@ dbutils.widgets.text("duration", "", "Duration (blank = scenario default)")
 dbutils.widgets.dropdown("realtime", "false", ["false", "true"], "Realtime trickle")
 dbutils.widgets.text("seed", "42", "Seed")
 dbutils.widgets.text("params", "{}", "Knob overrides (JSON)")
+dbutils.widgets.dropdown("reset", "false", ["false", "true"], "Reset output_root first")
 
 OUTPUT_ROOT = dbutils.widgets.get("output_root").rstrip("/")
 REALTIME = dbutils.widgets.get("realtime") == "true"
 SEED = int(dbutils.widgets.get("seed"))
+RESET = dbutils.widgets.get("reset") == "true"
 
 # COMMAND ----------
 
@@ -54,6 +58,13 @@ if OUTPUT_ROOT.startswith("/Volumes/") and len(parts) >= 5:
     for layer in ("bronze", "silver", "gold", "ops"):
         spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{catalog}`.`{layer}`")
     print(f"Lab schemas ready in {catalog}: bronze, silver, gold, ops")
+
+if RESET:
+    for folder in sorted({f.split("/")[0] for f in FEED_DIRS.values()}):
+        target = os.path.join(OUTPUT_ROOT, folder)
+        if os.path.exists(target):
+            shutil.rmtree(target)
+            print(f"Cleared {target}")
 
 
 def run_scenario(name, overrides=None, duration=None, realtime=REALTIME):
@@ -83,12 +94,16 @@ totals = run_scenario(
 
 # COMMAND ----------
 
-from generate_events import FEED_DIRS
-
 display(spark.createDataFrame(
     [(feed, f"{OUTPUT_ROOT}/{folder}", totals[feed]) for feed, folder in FEED_DIRS.items()],
     "feed string, path string, lines_written long",
 ))
+
+try:
+    dbutils.jobs.taskValues.set(key="totals", value=json.dumps(totals))
+except Exception:
+    # Interactive notebook runs have no job context for taskValues.
+    pass
 
 # COMMAND ----------
 
