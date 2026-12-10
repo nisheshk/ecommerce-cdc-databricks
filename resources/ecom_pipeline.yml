@@ -5,11 +5,13 @@ resources:
       # Bronze ingests the landing volume via Auto Loader (SPEC.md build order
       # step 2); silver/ and gold/ libraries are appended here as the lab grows.
       catalog: ${var.catalog}
-      # UC pipelines require a target schema. Every dataset is fully qualified
-      # (ecom_lab.bronze.* etc.), so nothing publishes here; 'ops' only satisfies
-      # the requirement and holds any future TEMPORARY scratch objects.
-      target: ops
+      # Default publishing mode (schema instead of legacy target) enables
+      # 2-part schema.table names (bronze.*, silver.*, ops.*) that resolve
+      # dynamically in ${var.catalog} for both pipeline runs and TestPipeline.
+      schema: ops
       serverless: true
+      configuration:
+        landing_root: ${var.landing_root}
       libraries:
         # Bronze (step 2), silver CDC (step 3), and silver joins (step 5); gold/
         # files are appended here as the lab grows. silver_tags.sql stays out:

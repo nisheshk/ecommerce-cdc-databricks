@@ -17,7 +17,7 @@
 -- PII (GV-01 to GV-04): raw values stay in silver behind UC column masks and
 -- the province row filter, both DECLARED IN THE CREATE so they survive a full
 -- refresh (GV-03). email_hash (sha2 256) enables PII-free joins (GV-04).
--- The mask/row-filter functions live in ecom_lab.ops (governance/policies.sql).
+-- The mask/row-filter functions live in ops (governance/policies.sql).
 --
 -- Column comments + UC tags: pipeline source may only contain dataset
 -- definitions, so ALTER TABLE ... COMMENT / SET TAGS statements live in
@@ -37,7 +37,7 @@ SELECT
   CASE WHEN op = 'd' THEN before ELSE after END AS r,
   _ingest_ts,
   _source_file
-FROM STREAM(ecom_lab.bronze.customers);
+FROM STREAM(bronze.customers);
 
 CREATE TEMPORARY VIEW products_raw AS
 SELECT
@@ -47,7 +47,7 @@ SELECT
   CASE WHEN op = 'd' THEN before ELSE after END AS r,
   _ingest_ts,
   _source_file
-FROM STREAM(ecom_lab.bronze.products);
+FROM STREAM(bronze.products);
 
 CREATE TEMPORARY VIEW inventory_raw AS
 SELECT
@@ -57,7 +57,7 @@ SELECT
   CASE WHEN op = 'd' THEN before ELSE after END AS r,
   _ingest_ts,
   _source_file
-FROM STREAM(ecom_lab.bronze.inventory);
+FROM STREAM(bronze.inventory);
 
 CREATE TEMPORARY VIEW orders_raw AS
 SELECT
@@ -67,7 +67,7 @@ SELECT
   CASE WHEN op = 'd' THEN before ELSE after END AS r,
   _ingest_ts,
   _source_file
-FROM STREAM(ecom_lab.bronze.orders);
+FROM STREAM(bronze.orders);
 
 -- ----------------------------------------------------------------------------
 -- Validated flatten views - null keys and unknown ops are dropped before
@@ -180,7 +180,7 @@ FROM STREAM(orders_raw);
 -- feeds, kept for inspection and replay (CDC-08). The rejected customer rows
 -- carry PII inside the JSON record, hence the confidential classification.
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.ops.cdc_quarantine (
+CREATE OR REFRESH STREAMING TABLE ops.cdc_quarantine (
   feed STRING COMMENT 'Feed the rejected row came from: customers, products, inventory, orders or clicks',
   reject_reason STRING COMMENT 'Why the row was rejected: null_key, unknown_op, or a combination',
   op STRING COMMENT 'Debezium operation of the rejected envelope; NULL for clicks',
@@ -202,7 +202,7 @@ TBLPROPERTIES (
 CLUSTER BY AUTO;
 
 CREATE FLOW quarantine_customers AS
-INSERT INTO ecom_lab.ops.cdc_quarantine BY NAME
+INSERT INTO ops.cdc_quarantine BY NAME
 SELECT
   'customers' AS feed,
   CASE
@@ -221,7 +221,7 @@ FROM STREAM(customers_raw)
 WHERE r.customer_id IS NULL OR op IS NULL OR op NOT IN ('c', 'u', 'd', 'r');
 
 CREATE FLOW quarantine_products AS
-INSERT INTO ecom_lab.ops.cdc_quarantine BY NAME
+INSERT INTO ops.cdc_quarantine BY NAME
 SELECT
   'products' AS feed,
   CASE
@@ -240,7 +240,7 @@ FROM STREAM(products_raw)
 WHERE r.product_id IS NULL OR op IS NULL OR op NOT IN ('c', 'u', 'd', 'r');
 
 CREATE FLOW quarantine_inventory AS
-INSERT INTO ecom_lab.ops.cdc_quarantine BY NAME
+INSERT INTO ops.cdc_quarantine BY NAME
 SELECT
   'inventory' AS feed,
   CASE
@@ -259,7 +259,7 @@ FROM STREAM(inventory_raw)
 WHERE r.product_id IS NULL OR r.warehouse_id IS NULL OR op IS NULL OR op NOT IN ('c', 'u', 'd', 'r');
 
 CREATE FLOW quarantine_orders AS
-INSERT INTO ecom_lab.ops.cdc_quarantine BY NAME
+INSERT INTO ops.cdc_quarantine BY NAME
 SELECT
   'orders' AS feed,
   CASE
@@ -278,7 +278,7 @@ FROM STREAM(orders_raw)
 WHERE r.order_id IS NULL OR op IS NULL OR op NOT IN ('c', 'u', 'd', 'r');
 
 CREATE FLOW quarantine_clicks AS
-INSERT INTO ecom_lab.ops.cdc_quarantine BY NAME
+INSERT INTO ops.cdc_quarantine BY NAME
 SELECT
   'clicks' AS feed,
   CASE
@@ -293,7 +293,7 @@ SELECT
   _source_file,
   current_timestamp() AS audit_timestamp,
   'web_clickstream' AS source_system
-FROM STREAM(ecom_lab.bronze.clicks)
+FROM STREAM(bronze.clicks)
 WHERE event_id IS NULL OR event_type IS NULL OR event_type NOT IN ('view', 'add_to_cart', 'checkout');
 
 -- ----------------------------------------------------------------------------
@@ -301,7 +301,7 @@ WHERE event_id IS NULL OR event_type IS NULL OR event_type NOT IN ('view', 'add_
 -- Masks and the province row filter are declared here so they survive a full
 -- refresh (GV-02, GV-03). __START_AT/__END_AT carry the change time (change_ts).
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.silver.customers_scd2 (
+CREATE OR REFRESH STREAMING TABLE silver.customers_scd2 (
   customer_id BIGINT COMMENT 'Unique customer identifier from shop_db',
   name STRING COMMENT 'Customer full name [PII: NAME - MEDIUM]',
   email STRING MASK ecom_lab.ops.mask_email COMMENT 'Customer email, visible in full only to pii_readers [PII: EMAIL - HIGH]',
@@ -330,7 +330,7 @@ TBLPROPERTIES (
 CLUSTER BY AUTO
 WITH ROW FILTER ecom_lab.ops.province_filter ON (province);
 
-CREATE FLOW customers_cdc AS AUTO CDC INTO ecom_lab.silver.customers_scd2
+CREATE FLOW customers_cdc AS AUTO CDC INTO silver.customers_scd2
 FROM STREAM(customers_flat)
 KEYS (customer_id)
 APPLY AS DELETE WHEN op = 'd'
@@ -342,7 +342,7 @@ TRACK HISTORY ON * EXCEPT (loyalty_points);
 -- ----------------------------------------------------------------------------
 -- products_scd1 (CDC) - SCD TYPE 1
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.silver.products_scd1
+CREATE OR REFRESH STREAMING TABLE silver.products_scd1
 COMMENT 'Cleaned and validated product dimension, current state only (SCD1), from bronze.products'
 TBLPROPERTIES (
   'quality' = 'silver',
@@ -352,7 +352,7 @@ TBLPROPERTIES (
 )
 CLUSTER BY AUTO;
 
-CREATE FLOW products_cdc AS AUTO CDC INTO ecom_lab.silver.products_scd1
+CREATE FLOW products_cdc AS AUTO CDC INTO silver.products_scd1
 FROM STREAM(products_flat)
 KEYS (product_id)
 APPLY AS DELETE WHEN op = 'd'
@@ -363,7 +363,7 @@ STORED AS SCD TYPE 1;
 -- ----------------------------------------------------------------------------
 -- inventory_scd1 (CDC) - SCD TYPE 1 - key: product_id + warehouse_id
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.silver.inventory_scd1
+CREATE OR REFRESH STREAMING TABLE silver.inventory_scd1
 COMMENT 'Cleaned and validated current stock per product and warehouse (SCD1) from bronze.inventory'
 TBLPROPERTIES (
   'quality' = 'silver',
@@ -373,7 +373,7 @@ TBLPROPERTIES (
 )
 CLUSTER BY AUTO;
 
-CREATE FLOW inventory_cdc AS AUTO CDC INTO ecom_lab.silver.inventory_scd1
+CREATE FLOW inventory_cdc AS AUTO CDC INTO silver.inventory_scd1
 FROM STREAM(inventory_flat)
 KEYS (product_id, warehouse_id)
 APPLY AS DELETE WHEN op = 'd'
@@ -385,7 +385,7 @@ STORED AS SCD TYPE 1;
 -- orders (CDC) - SCD TYPE 1 (latest status per order_id, CDC-09) - province row
 -- filter declared here so it survives a full refresh (GV-02, GV-03)
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.silver.orders
+CREATE OR REFRESH STREAMING TABLE silver.orders
 COMMENT 'Cleaned and validated order facts, current state per order_id (SCD1: latest status), from bronze.orders'
 TBLPROPERTIES (
   'quality' = 'silver',
@@ -396,7 +396,7 @@ TBLPROPERTIES (
 CLUSTER BY AUTO
 WITH ROW FILTER ecom_lab.ops.province_filter ON (province);
 
-CREATE FLOW orders_cdc AS AUTO CDC INTO ecom_lab.silver.orders
+CREATE FLOW orders_cdc AS AUTO CDC INTO silver.orders
 FROM STREAM(orders_flat)
 KEYS (order_id)
 APPLY AS DELETE WHEN op = 'd'
@@ -407,7 +407,7 @@ STORED AS SCD TYPE 1;
 -- ----------------------------------------------------------------------------
 -- clicks (events) - append-only, no CDC - CONTAINS PII: ip, customer_id
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.silver.clicks (
+CREATE OR REFRESH STREAMING TABLE silver.clicks (
   CONSTRAINT valid_event_id EXPECT (event_id IS NOT NULL) ON VIOLATION DROP ROW,
   CONSTRAINT valid_event_type EXPECT (event_type IN ('view', 'add_to_cart', 'checkout')) ON VIOLATION DROP ROW
 )
@@ -437,4 +437,4 @@ AS SELECT
   END AS data_quality_flag,
   current_timestamp() AS audit_timestamp,
   'web_clickstream' AS source_system
-FROM STREAM(ecom_lab.bronze.clicks);
+FROM STREAM(bronze.clicks);

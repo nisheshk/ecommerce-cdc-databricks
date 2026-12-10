@@ -50,7 +50,7 @@ SELECT
   product_id,
   event_ts,
   device
-FROM STREAM(ecom_lab.silver.clicks)
+FROM STREAM(silver.clicks)
 WHERE event_type = 'checkout'
   AND customer_id IS NOT NULL;
 
@@ -58,7 +58,7 @@ WHERE event_type = 'checkout'
 -- 1a. Stream-static INNER JOIN: orders x current customers_scd2 (JN-01, JN-02)
 -- Early-arriving orders whose customer has not landed yet are dropped forever.
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.silver.orders_enriched_inner
+CREATE OR REFRESH STREAMING TABLE silver.orders_enriched_inner
 COMMENT 'Stream-static INNER JOIN of placed orders with current customers_scd2 (JN-01, JN-02; drops early-arriving facts) - CONTAINS PII: customer_email_hash'
 TBLPROPERTIES (
   'quality' = 'silver',
@@ -85,7 +85,7 @@ AS SELECT
   current_timestamp() AS audit_timestamp,
   'silver_stream_static_inner' AS source_system
 FROM STREAM(orders_placed) o
-INNER JOIN ecom_lab.silver.customers_scd2 c
+INNER JOIN silver.customers_scd2 c
   ON o.customer_id = c.customer_id
  AND c.__END_AT IS NULL;
 
@@ -94,7 +94,7 @@ INNER JOIN ecom_lab.silver.customers_scd2 c
 -- Keeps early-arriving facts and orphans with NULL customer columns (never
 -- auto-refilled). Uses the customer's current province at processing time.
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.silver.orders_enriched_left
+CREATE OR REFRESH STREAMING TABLE silver.orders_enriched_left
 COMMENT 'Stream-static LEFT JOIN of placed orders with current customers_scd2 (JN-03 keeps early facts with NULLs, JN-11 current-state join) - CONTAINS PII: customer_email_hash'
 TBLPROPERTIES (
   'quality' = 'silver',
@@ -121,7 +121,7 @@ AS SELECT
   current_timestamp() AS audit_timestamp,
   'silver_stream_static_left' AS source_system
 FROM STREAM(orders_placed) o
-LEFT JOIN ecom_lab.silver.customers_scd2 c
+LEFT JOIN silver.customers_scd2 c
   ON o.customer_id = c.customer_id
  AND c.__END_AT IS NULL;
 
@@ -130,7 +130,7 @@ LEFT JOIN ecom_lab.silver.customers_scd2 c
 -- Captures orders with no matching current customer when ingested so missing
 -- dimensions (early facts or permanent orphans >= 900000) are visible in ops.
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.ops.orphan_orders
+CREATE OR REFRESH STREAMING TABLE ops.orphan_orders
 COMMENT 'Orders arriving with no matching current customer in silver.customers_scd2 (early-arriving facts and permanent orphans, JN-10)'
 TBLPROPERTIES (
   'quality' = 'silver',
@@ -150,7 +150,7 @@ AS SELECT
   current_timestamp() AS audit_timestamp,
   'silver_orphan_check' AS source_system
 FROM STREAM(orders_placed) o
-LEFT JOIN ecom_lab.silver.customers_scd2 c
+LEFT JOIN silver.customers_scd2 c
   ON o.customer_id = c.customer_id
  AND c.__END_AT IS NULL
 WHERE c.customer_id IS NULL;
@@ -163,7 +163,7 @@ WHERE c.customer_id IS NULL;
 --                           repaired using version 1 once the customer landed (JN-04)
 --   - ORPHAN              : customer never arrived in customers_scd2 (JN-10)
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH MATERIALIZED VIEW ecom_lab.silver.orders_enriched_repaired
+CREATE OR REFRESH MATERIALIZED VIEW silver.orders_enriched_repaired
 COMMENT 'Point-in-time SCD2 enrichment of silver.orders that automatically repairs early-arriving facts once their customer lands (JN-04, JN-11) - CONTAINS PII: customer_email_hash'
 TBLPROPERTIES (
   'quality' = 'silver',
@@ -183,7 +183,7 @@ AS WITH ranked_customers AS (
     __START_AT,
     __END_AT,
     ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY __START_AT) AS version_num
-  FROM ecom_lab.silver.customers_scd2
+  FROM silver.customers_scd2
 )
 SELECT
   o.order_id,
@@ -204,7 +204,7 @@ SELECT
   o.data_quality_flag,
   current_timestamp() AS audit_timestamp,
   'silver_repaired_join' AS source_system
-FROM ecom_lab.silver.orders o
+FROM silver.orders o
 LEFT JOIN ranked_customers pit
   ON o.customer_id = pit.customer_id
  AND o.order_ts >= pit.__START_AT
@@ -218,7 +218,7 @@ LEFT JOIN ranked_customers first_v
 -- 2a. Stream-stream INNER JOIN: checkout clicks -> orders within 30m
 -- (JN-06 within bound, JN-07 late eviction, LA-07 min global watermark)
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.silver.click_to_order
+CREATE OR REFRESH STREAMING TABLE silver.click_to_order
 COMMENT 'Stream-stream INNER JOIN matching checkout clicks (1m watermark) to placed orders (10m watermark) within 30 minutes (JN-06, JN-07, LA-07) - CONTAINS PII: customer_id'
 TBLPROPERTIES (
   'quality' = 'silver',
@@ -256,7 +256,7 @@ INNER JOIN STREAM(orders_placed) WATERMARK order_ts DELAY OF INTERVAL 10 MINUTES
 -- watermark passes click_ts + 30 minutes; no province row filter because
 -- unmatched checkouts have NULL order province)
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.silver.click_to_order_left
+CREATE OR REFRESH STREAMING TABLE silver.click_to_order_left
 COMMENT 'Stream-stream LEFT OUTER JOIN of checkout clicks (1m watermark) to placed orders (10m watermark) within 30 minutes; emits unmatched checkouts after watermark (JN-08, LA-07) - CONTAINS PII: customer_id'
 TBLPROPERTIES (
   'quality' = 'silver',
