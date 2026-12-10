@@ -20,3 +20,7 @@ resources:
             path: ../src/ecommerce/pipelines/silver/silver.sql
         - file:
             path: ../src/ecommerce/pipelines/silver/silver_joins.sql
+      testing:
+        sources:
+          - glob:
+              include: ../tests/pipeline/**
