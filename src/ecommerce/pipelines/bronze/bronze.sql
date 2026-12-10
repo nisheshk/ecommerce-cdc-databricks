@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Bronze layer (SPEC.md build order step 2): raw, append-only ingestion of all
--- five feeds from /Volumes/ecom_lab/landing/raw.
+-- five feeds from ${landing_root} (default: /Volumes/ecom_lab/landing/raw).
 -- CDC feeds keep the raw Debezium envelope (op, ts_ms, source, before, after);
 -- flattening happens in silver views, never here. Clicks land as plain events.
 -- Schema evolution: default addNewColumns keeps history safe in _rescued_data
@@ -8,7 +8,7 @@
 --
 -- UC tags and column descriptions: pipeline source may only contain dataset
 -- definitions, so ALTER TABLE ... COMMENT / SET TAGS statements live in
--- src/ecommerce/governance/policies.sql and are applied after the tables exist.
+-- bronze_tags.sql and are applied after the tables exist.
 -- Tag values there respect the governed 'pii' policy (allowed: ssn, phone, age,
 -- date_of_birth, salary, address, name): 'false' is not an allowed value, so
 -- PII-free tables carry the informal 'pii_type' = 'none' tag instead of a
@@ -19,8 +19,8 @@
 -- ----------------------------------------------------------------------------
 -- customers (CDC) - CONTAINS PII: name, email, phone, address
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.bronze.customers
-COMMENT "Raw customer CDC events ingested from /Volumes/ecom_lab/landing/raw/cdc/customers - CONTAINS PII: name, email, phone, address"
+CREATE OR REFRESH STREAMING TABLE bronze.customers
+COMMENT "Raw customer CDC events ingested from ${landing_root}/cdc/customers - CONTAINS PII: name, email, phone, address"
 TBLPROPERTIES (
   "quality" = "bronze",
   "domain" = "ecommerce",
@@ -36,7 +36,7 @@ AS SELECT
   current_timestamp() AS audit_timestamp,
   'shop_db_cdc' AS source_system
 FROM STREAM read_files(
-  "/Volumes/ecom_lab/landing/raw/cdc/customers/",
+  "${landing_root}/cdc/customers/",
   format => "json"
 );
 
@@ -44,8 +44,8 @@ FROM STREAM read_files(
 -- ----------------------------------------------------------------------------
 -- products (CDC)
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.bronze.products
-COMMENT "Raw product CDC events ingested from /Volumes/ecom_lab/landing/raw/cdc/products"
+CREATE OR REFRESH STREAMING TABLE bronze.products
+COMMENT "Raw product CDC events ingested from ${landing_root}/cdc/products"
 TBLPROPERTIES (
   "quality" = "bronze",
   "domain" = "ecommerce",
@@ -59,7 +59,7 @@ AS SELECT
   current_timestamp() AS audit_timestamp,
   'shop_db_cdc' AS source_system
 FROM STREAM read_files(
-  "/Volumes/ecom_lab/landing/raw/cdc/products/",
+  "${landing_root}/cdc/products/",
   format => "json"
 );
 
@@ -67,8 +67,8 @@ FROM STREAM read_files(
 -- ----------------------------------------------------------------------------
 -- inventory (CDC) - key: product_id + warehouse_id
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.bronze.inventory
-COMMENT "Raw inventory CDC events ingested from /Volumes/ecom_lab/landing/raw/cdc/inventory"
+CREATE OR REFRESH STREAMING TABLE bronze.inventory
+COMMENT "Raw inventory CDC events ingested from ${landing_root}/cdc/inventory"
 TBLPROPERTIES (
   "quality" = "bronze",
   "domain" = "ecommerce",
@@ -82,7 +82,7 @@ AS SELECT
   current_timestamp() AS audit_timestamp,
   'shop_db_cdc' AS source_system
 FROM STREAM read_files(
-  "/Volumes/ecom_lab/landing/raw/cdc/inventory/",
+  "${landing_root}/cdc/inventory/",
   format => "json"
 );
 
@@ -90,8 +90,8 @@ FROM STREAM read_files(
 -- ----------------------------------------------------------------------------
 -- orders (CDC) - no PII itself, joins to PII in customers
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.bronze.orders
-COMMENT "Raw order CDC events ingested from /Volumes/ecom_lab/landing/raw/cdc/orders; joins to PII in customers"
+CREATE OR REFRESH STREAMING TABLE bronze.orders
+COMMENT "Raw order CDC events ingested from ${landing_root}/cdc/orders; joins to PII in customers"
 TBLPROPERTIES (
   "quality" = "bronze",
   "domain" = "ecommerce",
@@ -105,7 +105,7 @@ AS SELECT
   current_timestamp() AS audit_timestamp,
   'shop_db_cdc' AS source_system
 FROM STREAM read_files(
-  "/Volumes/ecom_lab/landing/raw/cdc/orders/",
+  "${landing_root}/cdc/orders/",
   format => "json"
 );
 
@@ -113,8 +113,8 @@ FROM STREAM read_files(
 -- ----------------------------------------------------------------------------
 -- clicks (events) - CONTAINS PII: ip, customer_id
 -- ----------------------------------------------------------------------------
-CREATE OR REFRESH STREAMING TABLE ecom_lab.bronze.clicks
-COMMENT "Raw click events ingested from /Volumes/ecom_lab/landing/raw/events/clicks - CONTAINS PII: ip, customer_id"
+CREATE OR REFRESH STREAMING TABLE bronze.clicks
+COMMENT "Raw click events ingested from ${landing_root}/events/clicks - CONTAINS PII: ip, customer_id"
 TBLPROPERTIES (
   "quality" = "bronze",
   "domain" = "ecommerce",
@@ -130,6 +130,6 @@ AS SELECT
   current_timestamp() AS audit_timestamp,
   'web_clickstream' AS source_system
 FROM STREAM read_files(
-  "/Volumes/ecom_lab/landing/raw/events/clicks/",
+  "${landing_root}/events/clicks/",
   format => "json"
 );

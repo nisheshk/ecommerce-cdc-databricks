@@ -1,15 +1,52 @@
-name: lint
+name: pr-checks
 
 on:
   pull_request:
 
 jobs:
-  lint:
+  unit-tests:
+    name: Lint & local unit tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python scripts/check_skills.py
-      # TODO: run unit tests
+      - name: Install test dependencies
+        run: pip install --quiet pytest
+      - name: Check skills metadata
+        run: python scripts/check_skills.py
+      - name: Run local unit tests
+        run: pytest -v tests/unit/
+
+  pipeline-unit-tests:
+    name: Databricks bundle validate & Lakeflow pipeline unit tests
+    needs: unit-tests
+    # Skip forked PRs where repository secrets are unavailable.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: databricks/setup-cli@main
+      - name: Verify Databricks secrets are configured
+        run: |
+          if [[ -z "${DATABRICKS_HOST}" || -z "${DATABRICKS_TOKEN}" ]]; then
+            echo "::error::Set DATABRICKS_HOST and DATABRICKS_TOKEN in GitHub repository secrets."
+            exit 1
+          fi
+      - name: Validate bundle
+        run: databricks bundle validate --strict -t dev
+      - name: Deploy bundle to dev
+        run: databricks bundle deploy -t dev
+      - name: Run Lakeflow pipeline unit tests
+        run: databricks pipelines test ecom_pipeline -t dev --junit-xml pipeline-test-results.xml
+      - name: Upload pipeline test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-test-results
+          path: pipeline-test-results.xml
+          if-no-files-found: ignore

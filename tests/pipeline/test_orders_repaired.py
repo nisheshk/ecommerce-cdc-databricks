@@ -1,8 +1,13 @@
-"""Basic Lakeflow pipeline unit test for silver.orders_enriched_repaired.
+"""Basic Lakeflow pipeline unit test for silver/ops join logic (orphan_orders).
 
 Run on Databricks via:
     databricks pipelines test ecom_pipeline -t dev
 or from the Lakeflow Pipelines Editor (Run pipeline -> Run tests).
+
+Note: Datasets with a UC row filter that queries a lookup table
+(WITH ROW FILTER ${catalog}.ops.province_filter) cannot currently run under
+TestPipeline Beta's table-redirection sandbox; test row-filtered tables via
+the integration test job instead.
 """
 
 from datetime import datetime
@@ -19,41 +24,55 @@ test_spark = _pipelines_testing.test_spark
 test_pipeline = TestPipeline.active()
 
 
-def test_orders_enriched_repaired_matches_point_in_time(test_spark):
-    """Order placed while customer lived in ON matches the ON/bronze SCD2 version."""
-    # Allow current_user() through ecom_lab.ops.province_filter if redirected to temp schema.
-    test_spark.sql(
-        "CREATE TABLE ecom_lab.ops.user_region_access AS "
-        "SELECT current_user() AS user_email, 'ALL' AS province"
+def test_orphan_orders_captures_only_unmatched_placed_orders(test_spark):
+    """Placed orders with no active customer land in ops.orphan_orders; matched and update events do not."""
+    catalog = (
+        getattr(test_pipeline, "catalog", None)
+        or getattr(test_pipeline, "default_catalog", None)
+        or "ecom_lab"
     )
 
-    # 1. Mock silver.customers_scd2 (customer 1 moved ON -> BC on Jan 10).
+    # 1. Mock silver.customers_scd2: customer 1 is active (__END_AT IS NULL).
+    test_spark.createDataFrame(
+        [(1, None)],
+        "customer_id bigint, __END_AT timestamp",
+    ).write.saveAsTable(f"{catalog}.silver.customers_scd2")
+
+    # 2. Mock bronze.orders with 3 Debezium CDC envelopes:
+    #    - order 101 (op='c', customer 1): matched -> should NOT appear in orphan_orders
+    #    - order 102 (op='c', customer 999): unmatched -> MUST appear in orphan_orders
+    #    - order 103 (op='u', customer 998): status update (not placed) -> should NOT appear
+    now = datetime(2026, 1, 5, 12, 0, 0)
+    ts_ms = int(now.timestamp() * 1000)
+    order_row = (
+        "struct<order_id:bigint, customer_id:bigint, items:string, total:double, "
+        "status:string, order_ts:string, province:string>"
+    )
+    schema = (
+        f"op string, source struct<lsn:bigint>, ts_ms bigint, "
+        f"before {order_row}, after {order_row}, _ingest_ts timestamp, _source_file string"
+    )
     test_spark.createDataFrame(
         [
-            (1, "ON", "bronze", "hash_1", datetime(2026, 1, 1), datetime(2026, 1, 10)),
-            (1, "BC", "gold", "hash_1", datetime(2026, 1, 10), None),
+            ("c", (1,), ts_ms, None, (101, 1, "[]", 50.0, "paid", "2026-01-05T12:00:00Z", "ON"), now, "test.json"),
+            ("c", (2,), ts_ms, None, (102, 999, "[]", 75.0, "paid", "2026-01-05T12:00:00Z", "ON"), now, "test.json"),
+            ("u", (3,), ts_ms, None, (103, 998, "[]", 20.0, "shipped", "2026-01-05T12:00:00Z", "ON"), now, "test.json"),
         ],
-        "customer_id bigint, province string, loyalty_tier string, "
-        "email_hash string, __START_AT timestamp, __END_AT timestamp",
-    ).write.saveAsTable("ecom_lab.silver.customers_scd2")
+        schema,
+    ).write.saveAsTable(f"{catalog}.bronze.orders")
 
-    # 2. Mock silver.orders (order placed Jan 5 -> should match Jan 1-10 ON/bronze version).
-    test_spark.createDataFrame(
-        [(101, 1, "[]", 50.0, "paid", datetime(2026, 1, 5), "ON", "CLEAN")],
-        "order_id bigint, customer_id bigint, items string, total double, "
-        "status string, order_ts timestamp, province string, data_quality_flag string",
-    ).write.saveAsTable("ecom_lab.silver.orders")
+    # 3. Run only ops.orphan_orders from silver.sql + silver_joins.sql.
+    status = test_pipeline.run(test_spark, {f"{catalog}.ops.orphan_orders"})
 
-    # 3. Run only orders_enriched_repaired from src/ecommerce/pipelines/silver/silver_joins.sql.
-    status = test_pipeline.run(
-        test_spark,
-        {"ecom_lab.silver.orders_enriched_repaired"},
-    )
+    if not status.is_success:
+        details = [f"error_class={getattr(status, 'error_class', None)!r}"]
+        err_msg = getattr(status, "error_message", None)
+        if err_msg:
+            details.append("error_message=" + err_msg[:400])
+        pytest.fail("Pipeline test run failed: " + " | ".join(details))
 
-    # 4. Verify the point-in-time join result.
-    assert status.is_success
-    rows = test_spark.table("ecom_lab.silver.orders_enriched_repaired").collect()
+    # 4. Assert only order 102 (unmatched placed order) landed in ops.orphan_orders.
+    rows = test_spark.table(f"{catalog}.ops.orphan_orders").collect()
     assert len(rows) == 1
-    assert rows[0].customer_province == "ON"
-    assert rows[0].customer_loyalty_tier == "bronze"
-    assert rows[0].join_status == "POINT_IN_TIME"
+    assert rows[0].order_id == 102
+    assert rows[0].customer_id == 999
